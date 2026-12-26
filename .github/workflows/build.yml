@@ -9,6 +9,18 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.7' }
-      - run: unzip -o fortport.zip -d src && gradle -p src assembleDebug
+      - name: Certificate
+        run: |
+          set -eo pipefail
+          unzip -o fortport.zip -d src
+          R=src/app/src/main/res
+          mkdir -p $R/raw $R/xml
+          openssl s_client -connect fortport.ru:443 -servername fortport.ru </dev/null | openssl x509 > leaf.pem
+          URL=$(openssl x509 -in leaf.pem -noout -text | grep -o 'CA Issuers - URI:.*' | cut -d: -f2-)
+          curl -fsSL "$URL" | openssl x509 -inform DER > $R/raw/ca.pem
+          openssl verify -untrusted $R/raw/ca.pem leaf.pem
+          echo '<network-security-config><base-config><trust-anchors><certificates src="system"/><certificates src="@raw/ca"/></trust-anchors></base-config></network-security-config>' > $R/xml/net.xml
+          sed -i 's|<application |<application android:networkSecurityConfig="@xml/net" |' src/app/src/main/AndroidManifest.xml
+      - run: gradle -p src assembleDebug
       - uses: actions/upload-artifact@v4
         with: { name: FortPort-APK, path: src/app/build/outputs/apk/debug/*.apk }
